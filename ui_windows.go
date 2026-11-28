@@ -136,7 +136,7 @@ func moveFocus(h uintptr) {
 	f, _, _ := u.NewProc("GetFocus").Call()
 	v, _, _ := u.NewProc("GetKeyState").Call(0x10)
 	reverse := v&0x8000 != 0
-	list := []uintptr{backupBtn, selectBackup, restoreBtn, launchBtn}
+	list := []uintptr{backupBtn, renameBtn, selectBackup, restoreBtn, launchBtn}
 	idx := -1
 	for i, b := range list {
 		if b == f {
@@ -223,7 +223,7 @@ func paintWindow(h uintptr) {
 	label(dc, area(56, 95, 348, 24), fontSection, c, statusText, single)
 	label(dc, area(39, 122, 128, 19), fontSmall, muted, "Dernière backup", single)
 	label(dc, area(167, 122, 233, 19), fontSmall, foreground, backupText, single)
-	label(dc, area(24, 237, 392, 20), fontSection, muted, "Backup à restaurer", single)
+	label(dc, area(24, 237, 272, 20), fontSection, muted, "Backup à restaurer", single)
 	// The footer is a lightweight operation log, not another control.
 	fill(dc, area(24, 454, 392, 1), border)
 	label(dc, area(24, 462, 392, 26), fontSmall, muted, noticeText, single)
@@ -284,6 +284,11 @@ func drawButton(d *drawItem) {
 		edge = accent
 	}
 	fill(dc, r, background)
+	if d.ctlID == 105 {
+		rounded(dc, r, 7, bg, edge)
+		label(dc, r, fontSection, fg, "Renommer", single|1)
+		return
+	}
 	rounded(dc, r, 12, bg, edge)
 	height := int(r.bottom - r.top)
 	cy := height / 2

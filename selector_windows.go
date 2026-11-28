@@ -13,13 +13,13 @@ func makeSelector() uintptr {
 	send.Call(h, 0x30, fontBody, 1)                   // WM_SETFONT
 	send.Call(h, 0x153, ^uintptr(0), uintptr(px(26))) // CB_SETITEMHEIGHT, selection field
 	send.Call(h, 0x153, 0, uintptr(px(26)))
-	send.Call(h, 0x160, uintptr(px(470)), 0) // CB_SETDROPPEDWIDTH
+	send.Call(h, 0x160, uintptr(px(690)), 0) // CB_SETDROPPEDWIDTH
 	return h
 }
 
 func choiceLabel(e backupEntry) string {
 	if label, ok := choiceLabels[e.path]; ok {
-		return label
+		return withAlias(e.alias, label)
 	}
 	name := filepath.Base(e.path)
 	label := name
@@ -39,7 +39,14 @@ func choiceLabel(e backupEntry) string {
 		label += " · Secours"
 	}
 	choiceLabels[e.path] = label
-	return label
+	return withAlias(e.alias, label)
+}
+
+func withAlias(alias, label string) string {
+	if alias == "" {
+		return label
+	}
+	return alias + " · " + label
 }
 
 func selectChoice() {

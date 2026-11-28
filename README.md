@@ -2,11 +2,13 @@
 
 Mini-utilitaire Windows pour R.E.P.O. : sauvegarder, restaurer, lancer.
 
+Version 1.4 : renommage des backups et copies de secours dans le sélecteur. Le nom personnalisé est stocké à côté de la backup dans un fichier `.name` ; les sauvegardes, dates, niveaux et noms des dossiers restent intacts. Laisser le champ vide rétablit le nom automatique.
+
 Version 1.3 : sélection des anciennes backups et copies de secours, niveau enregistré dans les noms des nouvelles backups lorsque lisible, confirmation explicite avant restauration.
 
 Version 1.2 : icône REPO Rewind intégrée à l’exécutable et à la fenêtre.
 
-Version 1.1 : interface native modernisée, thème sombre, icônes, état du jeu et dernière sauvegarde. La logique de stockage reste inchangée. Les trois boutons et le sélecteur sont accessibles au clavier (Tab, flèches, Entrée ou Espace).
+Version 1.1 : interface native modernisée, thème sombre, icônes, état du jeu et dernière sauvegarde. La logique de stockage reste inchangée. Les boutons et le sélecteur sont accessibles au clavier (Tab, flèches, Entrée ou Espace).
 
 ## Utilisation
 
@@ -14,6 +16,7 @@ Téléchargez ou compilez `REPO-Rewind.exe`, puis lancez-le. Steam et le jeu doi
 
 - **Créer une backup** : copie le dossier `%APPDATA%\..\LocalLow\semiwork\Repo\saves` vers un dossier horodaté. Chaque fichier copié est vérifié par SHA-256.
 - **Sélectionner une backup** : la liste présente les backups et les copies de secours, triées par date, avec leur niveau enregistré (ou « Niveau inconnu »).
+- **Renommer** : attribue un nom personnalisé à la backup sélectionnée sans modifier son contenu.
 - **Restaurer la backup sélectionnée** : après confirmation, prépare une copie vérifiée puis déplace l'ancienne sauvegarde dans `recovery`, avant de remplacer uniquement `saves`. La backup d'origine reste intacte ; la copie de secours est accessible dans la liste pour annuler une restauration.
 - **Lancer R.E.P.O.** : ouvre `steam://rungameid/3241660`.
 

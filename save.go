@@ -83,6 +83,7 @@ func snapName() (string, error) {
 type backupEntry struct {
 	path     string
 	recovery bool
+	alias    string
 }
 
 func listSnapshots(root string, recovery bool) ([]backupEntry, error) {
@@ -103,7 +104,8 @@ func listSnapshots(root string, recovery bool) ([]backupEntry, error) {
 			return nil, err
 		}
 		if info.IsDir() && !isLink(info) {
-			result = append(result, backupEntry{filepath.Join(root, e.Name()), recovery})
+			path := filepath.Join(root, e.Name())
+			result = append(result, backupEntry{path: path, recovery: recovery, alias: readAlias(path)})
 		}
 	}
 	return result, nil

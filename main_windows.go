@@ -13,36 +13,36 @@ import (
 )
 
 var (
-	u                                                    = syscall.NewLazyDLL("user32.dll")
-	k                                                    = syscall.NewLazyDLL("kernel32.dll")
-	g                                                    = syscall.NewLazyDLL("gdi32.dll")
-	shell                                                = syscall.NewLazyDLL("shell32.dll")
-	createWindow                                         = u.NewProc("CreateWindowExW")
-	defWindow                                            = u.NewProc("DefWindowProcW")
-	register                                             = u.NewProc("RegisterClassExW")
-	setText                                              = u.NewProc("SetWindowTextW")
-	enable                                               = u.NewProc("EnableWindow")
-	send                                                 = u.NewProc("SendMessageW")
-	messageBox                                           = u.NewProc("MessageBoxW")
-	update                                               = u.NewProc("UpdateWindow")
-	show                                                 = u.NewProc("ShowWindow")
-	postQuit                                             = u.NewProc("PostQuitMessage")
-	setTimer                                             = u.NewProc("SetTimer")
-	killTimer                                            = u.NewProc("KillTimer")
-	getMessage                                           = u.NewProc("GetMessageW")
-	translate                                            = u.NewProc("TranslateMessage")
-	dispatch                                             = u.NewProc("DispatchMessageW")
-	snapshot                                             = k.NewProc("CreateToolhelp32Snapshot")
-	first                                                = k.NewProc("Process32FirstW")
-	next                                                 = k.NewProc("Process32NextW")
-	closeHandle                                          = k.NewProc("CloseHandle")
-	hwnd, backupBtn, restoreBtn, launchBtn, selectBackup uintptr
-	choices                                              []backupEntry
-	selectedPath                                         string
-	choiceLabels                                         = map[string]string{}
-	data                                                 store
-	busy                                                 bool
-	launchUntil                                          time.Time
+	u                                                               = syscall.NewLazyDLL("user32.dll")
+	k                                                               = syscall.NewLazyDLL("kernel32.dll")
+	g                                                               = syscall.NewLazyDLL("gdi32.dll")
+	shell                                                           = syscall.NewLazyDLL("shell32.dll")
+	createWindow                                                    = u.NewProc("CreateWindowExW")
+	defWindow                                                       = u.NewProc("DefWindowProcW")
+	register                                                        = u.NewProc("RegisterClassExW")
+	setText                                                         = u.NewProc("SetWindowTextW")
+	enable                                                          = u.NewProc("EnableWindow")
+	send                                                            = u.NewProc("SendMessageW")
+	messageBox                                                      = u.NewProc("MessageBoxW")
+	update                                                          = u.NewProc("UpdateWindow")
+	show                                                            = u.NewProc("ShowWindow")
+	postQuit                                                        = u.NewProc("PostQuitMessage")
+	setTimer                                                        = u.NewProc("SetTimer")
+	killTimer                                                       = u.NewProc("KillTimer")
+	getMessage                                                      = u.NewProc("GetMessageW")
+	translate                                                       = u.NewProc("TranslateMessage")
+	dispatch                                                        = u.NewProc("DispatchMessageW")
+	snapshot                                                        = k.NewProc("CreateToolhelp32Snapshot")
+	first                                                           = k.NewProc("Process32FirstW")
+	next                                                            = k.NewProc("Process32NextW")
+	closeHandle                                                     = k.NewProc("CloseHandle")
+	hwnd, backupBtn, restoreBtn, launchBtn, selectBackup, renameBtn uintptr
+	choices                                                         []backupEntry
+	selectedPath                                                    string
+	choiceLabels                                                    = map[string]string{}
+	data                                                            store
+	busy                                                            bool
+	launchUntil                                                     time.Time
 )
 
 const (
@@ -174,6 +174,7 @@ func refresh() {
 	}
 	toggle(backupBtn, !locked && plainDir(data.saves) == nil)
 	toggle(restoreBtn, !locked && selectedPath != "")
+	toggle(renameBtn, !locked && selectedPath != "")
 	toggle(selectBackup, !busy && le == nil && len(choices) > 0)
 	toggle(launchBtn, !locked)
 }
@@ -209,7 +210,7 @@ func action(id uintptr) {
 		if path == "" {
 			err = errors.New("Sélectionne d’abord une backup.")
 		} else {
-			label := choiceLabel(backupEntry{path, filepath.Dir(path) == data.recovery})
+			label := choiceLabel(backupEntry{path: path, recovery: filepath.Dir(path) == data.recovery, alias: readAlias(path)})
 			if alert("Restaurer cette backup ?\n\n"+label+"\n\nLa backup sélectionnée restera intacte : elle ne sera ni modifiée ni supprimée.\n\nToutes les sauvegardes actives de R.E.P.O. seront remplacées par une copie de cette backup. Si elles existent, elles seront conservées dans une copie de secours, accessible dans la liste.\n\nContinuer ?", 0x34|0x100) != 6 {
 				setNotice("Restauration annulée.")
 				return
@@ -218,6 +219,25 @@ func action(id uintptr) {
 		}
 		if err == nil {
 			setNotice(fmt.Sprintf("Backup restaurée : %d fichier(s) vérifié(s).", n))
+		}
+	case 105:
+		if chosen == "" {
+			err = errors.New("Sélectionne d’abord une backup.")
+			break
+		}
+		var name string
+		var accepted bool
+		name, accepted, err = askBackupName(readAlias(chosen))
+		if err != nil {
+			break
+		}
+		if !accepted {
+			setNotice("Renommage annulé.")
+			return
+		}
+		err = data.renameBackup(chosen, name, guard)
+		if err == nil {
+			setNotice("Nom de la backup enregistré.")
 		}
 	case 103:
 		r, _, _ := shell.NewProc("ShellExecuteW").Call(hwnd, uintptr(unsafe.Pointer(utf16("open"))), uintptr(unsafe.Pointer(utf16("steam://rungameid/3241660"))), 0, 0, 1)
@@ -243,6 +263,7 @@ func windowProc(h, m, w, l uintptr) uintptr {
 		if selectBackup == 0 {
 			return ^uintptr(0)
 		}
+		renameBtn = makeButton("Renommer", 105, 306, 232, 110, 25)
 		restoreBtn = makeButton("Restaurer la backup sélectionnée", 102, 24, 304, 392, 64)
 		launchBtn = makeButton("Lancer R.E.P.O.", 103, 24, 378, 392, 60)
 		setNotice("Prêt.")
@@ -255,7 +276,7 @@ func windowProc(h, m, w, l uintptr) uintptr {
 	case 0x0014: // WM_ERASEBKGND; WM_PAINT fills the client area
 		return 1
 	case 0x002B: // WM_DRAWITEM
-		if w >= 101 && w <= 103 && l != 0 {
+		if (w >= 101 && w <= 103 || w == 105) && l != 0 {
 			drawButton((*drawItem)(unsafe.Pointer(l)))
 			return 1
 		}
@@ -268,7 +289,7 @@ func windowProc(h, m, w, l uintptr) uintptr {
 			}
 			return 0
 		}
-		if w>>16 == 0 && id >= 101 && id <= 103 {
+		if w>>16 == 0 && (id >= 101 && id <= 103 || id == 105) {
 			action(id)
 			return 0
 		}
@@ -353,7 +374,7 @@ func main() {
 		}
 		if m.message == 0x100 && m.wparam == 13 {
 			focus, _, _ := u.NewProc("GetFocus").Call()
-			if focus == backupBtn || focus == restoreBtn || focus == launchBtn {
+			if focus == backupBtn || focus == restoreBtn || focus == launchBtn || focus == renameBtn {
 				send.Call(focus, 0x00F5, 0, 0) // BM_CLICK
 				continue
 			}
