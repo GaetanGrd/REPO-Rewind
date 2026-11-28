@@ -1,0 +1,6 @@
+# Never commit save data or personal backups
+/backups/
+/recovery/
+/staging/
+/saves/
+*.es3
