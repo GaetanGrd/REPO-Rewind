@@ -2,6 +2,8 @@
 
 Mini-utilitaire Windows pour R.E.P.O. : sauvegarder, restaurer, lancer.
 
+Version 1.1 : interface native modernisée, thème sombre, icônes, état du jeu et dernière sauvegarde. La logique de stockage reste inchangée. Les trois boutons sont accessibles au clavier (Tab, Entrée ou Espace).
+
 ## Utilisation
 
 Téléchargez ou compilez `REPO-Rewind.exe`, puis lancez-le. Steam et le jeu doivent être installés. Aucun PowerShell, aucune installation supplémentaire.
