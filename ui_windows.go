@@ -136,7 +136,7 @@ func moveFocus(h uintptr) {
 	f, _, _ := u.NewProc("GetFocus").Call()
 	v, _, _ := u.NewProc("GetKeyState").Call(0x10)
 	reverse := v&0x8000 != 0
-	list := []uintptr{backupBtn, restoreBtn, launchBtn}
+	list := []uintptr{backupBtn, selectBackup, restoreBtn, launchBtn}
 	idx := -1
 	for i, b := range list {
 		if b == f {
@@ -223,9 +223,10 @@ func paintWindow(h uintptr) {
 	label(dc, area(56, 95, 348, 24), fontSection, c, statusText, single)
 	label(dc, area(39, 122, 128, 19), fontSmall, muted, "Dernière backup", single)
 	label(dc, area(167, 122, 233, 19), fontSmall, foreground, backupText, single)
+	label(dc, area(24, 237, 392, 20), fontSection, muted, "Backup à restaurer", single)
 	// The footer is a lightweight operation log, not another control.
-	fill(dc, area(24, 386, 392, 1), border)
-	label(dc, area(24, 394, 392, 26), fontSmall, muted, noticeText, single)
+	fill(dc, area(24, 454, 392, 1), border)
+	label(dc, area(24, 462, 392, 26), fontSmall, muted, noticeText, single)
 }
 func iconLines(dc uintptr, x, y int, c uint32, kind uint32) {
 	p, _, _ := penProc.Call(0, uintptr(px(2)), rgb(c))
@@ -265,7 +266,7 @@ func drawButton(d *drawItem) {
 	case 101:
 		title, description = "Créer une backup", "Copier la sauvegarde actuelle"
 	case 102:
-		title, description = "Restaurer la dernière backup", "Revenir au dernier point de sauvegarde"
+		title, description = "Restaurer la backup sélectionnée", "La backup restera intacte"
 	case 103:
 		title, description = "Lancer R.E.P.O.", "Ouvrir le jeu dans Steam"
 		bg, edge, fg, sub, ico, box = 0x235C4C, 0x397A64, 0xF3FFF9, 0xC2E8DA, 0xE2FFF2, 0x32755F

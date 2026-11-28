@@ -16,7 +16,7 @@ import (
 
 type store struct{ saves, backups, recovery, staging string }
 
-var snapshotPattern = regexp.MustCompile(`^\d{8}-\d{9}-[a-f0-9]{8}$`)
+var snapshotPattern = regexp.MustCompile(`^\d{8}-\d{9}-[a-f0-9]{8}(-niveau-(\d{1,10}|inconnu|autres)(_(\d{1,10}|inconnu|autres)){0,6})?$`)
 
 func newStore(low string) store {
 	root := filepath.Join(low, "RepoRewind")
@@ -79,31 +79,58 @@ func snapName() (string, error) {
 	t := time.Now()
 	return fmt.Sprintf("%s%03d-%x", t.Format("20060102-150405"), t.Nanosecond()/1e6, b[:]), nil
 }
-func (s store) latest() (string, error) {
-	if err := checkDirChain(s.backups); err != nil {
-		return "", err
+
+type backupEntry struct {
+	path     string
+	recovery bool
+}
+
+func listSnapshots(root string, recovery bool) ([]backupEntry, error) {
+	if err := checkDirChain(root); err != nil {
+		return nil, err
 	}
-	entries, err := os.ReadDir(s.backups)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	result := []backupEntry{}
+	for _, e := range entries {
+		if !snapshotPattern.MatchString(e.Name()) {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(root, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		if info.IsDir() && !isLink(info) {
+			result = append(result, backupEntry{filepath.Join(root, e.Name()), recovery})
+		}
+	}
+	return result, nil
+}
+func (s store) snapshots() ([]backupEntry, error) {
+	a, err := listSnapshots(s.backups, false)
+	if err != nil {
+		return nil, err
+	}
+	b, err := listSnapshots(s.recovery, true)
+	if err != nil {
+		return nil, err
+	}
+	a = append(a, b...)
+	sort.Slice(a, func(i, j int) bool { return filepath.Base(a[i].path) > filepath.Base(a[j].path) })
+	return a, nil
+}
+func (s store) latest() (string, error) {
+	a, err := listSnapshots(s.backups, false)
 	if err != nil {
 		return "", err
 	}
-	names := []string{}
-	for _, e := range entries {
-		if snapshotPattern.MatchString(e.Name()) {
-			info, err := e.Info()
-			if err != nil {
-				return "", err
-			}
-			if info.IsDir() && !isLink(info) {
-				names = append(names, e.Name())
-			}
-		}
-	}
-	sort.Strings(names)
-	if len(names) == 0 {
+	if len(a) == 0 {
 		return "", nil
 	}
-	return filepath.Join(s.backups, names[len(names)-1]), nil
+	sort.Slice(a, func(i, j int) bool { return filepath.Base(a[i].path) > filepath.Base(a[j].path) })
+	return a[0].path, nil
 }
 func copyTree(src, dst string) (int, error) {
 	if err := plainDir(src); err != nil {
@@ -205,7 +232,6 @@ func (s store) backup(guard func() error) (int, error) {
 	}
 	defer os.RemoveAll(temp)
 	stage := filepath.Join(temp, "saves")
-	final := filepath.Join(s.backups, name)
 	n, err := copyTree(s.saves, stage)
 	if err != nil {
 		return 0, err
@@ -213,6 +239,7 @@ func (s store) backup(guard func() error) (int, error) {
 	if n == 0 {
 		return 0, errors.New("aucune sauvegarde à copier")
 	}
+	final := filepath.Join(s.backups, name+levelSuffix(stage))
 	if err = guard(); err != nil {
 		return 0, err
 	}
@@ -228,7 +255,7 @@ func (s store) restore(snapshot string, guard func() error) (int, error) {
 	if err := s.init(); err != nil {
 		return 0, err
 	}
-	if filepath.Dir(snapshot) != s.backups || !snapshotPattern.MatchString(filepath.Base(snapshot)) {
+	if (filepath.Dir(snapshot) != s.backups && filepath.Dir(snapshot) != s.recovery) || !snapshotPattern.MatchString(filepath.Base(snapshot)) {
 		return 0, errors.New("backup invalide")
 	}
 	if err := checkDirChain(snapshot); err != nil {
@@ -260,6 +287,9 @@ func (s store) restore(snapshot string, guard func() error) (int, error) {
 		hasOld = false
 	} else if err != nil {
 		return 0, err
+	}
+	if hasOld {
+		old = filepath.Join(s.recovery, name+levelSuffix(s.saves))
 	}
 	if err = guard(); err != nil {
 		return 0, err
