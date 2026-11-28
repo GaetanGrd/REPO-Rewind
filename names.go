@@ -52,10 +52,7 @@ func (s store) renameBackup(snapshot, alias string, guard func() error) error {
 	if err := guard(); err != nil {
 		return err
 	}
-	if (filepath.Dir(snapshot) != s.backups && filepath.Dir(snapshot) != s.recovery) || !snapshotPattern.MatchString(filepath.Base(snapshot)) {
-		return errors.New("Backup invalide.")
-	}
-	if err := checkDirChain(snapshot); err != nil {
+	if err := s.validateSnapshot(snapshot); err != nil {
 		return err
 	}
 	alias, err := validateAlias(alias)

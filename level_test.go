@@ -72,6 +72,9 @@ func TestSelectableSnapshotsAndLevels(t *testing.T) {
 	// A legacy backup remains selectable and unchanged.
 	legacy := filepath.Join(s.backups, "20250101-010101000-12345678")
 	put(t, filepath.Join(legacy, slot, slot+".es3"), levelJSON)
+	// Existing recovery from an earlier version stays compatible.
+	legacyRecovery := filepath.Join(s.recovery, "20261128-235959000-abcdef12-niveau-16")
+	put(t, filepath.Join(legacyRecovery, slot, slot+".es3"), strings.Replace(levelJSON, "12}", "16}", 1))
 	if _, err := s.restore(first, ok); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +91,7 @@ func TestSelectableSnapshotsAndLevels(t *testing.T) {
 			recovery = e.path
 		}
 	}
-	if !strings.HasSuffix(recovery, "-niveau-16") {
+	if recovery != legacyRecovery {
 		t.Fatal(recovery)
 	}
 	if _, err := s.restore(recovery, ok); err != nil {
@@ -99,6 +102,9 @@ func TestSelectableSnapshotsAndLevels(t *testing.T) {
 	}
 	if _, err := os.Stat(recovery); err != nil {
 		t.Fatal("recovery destroyed", err)
+	}
+	if entries, err := s.snapshots(); err != nil || len(entries) != 4 {
+		t.Fatal("new recovery was created", entries, err)
 	}
 	if _, err := s.restore(filepath.Join(s.staging, filepath.Base(first)), ok); err == nil {
 		t.Fatal("accepted foreign path")

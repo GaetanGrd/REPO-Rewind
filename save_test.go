@@ -49,13 +49,16 @@ func TestBackupRestore(t *testing.T) {
 	if _, e = os.Stat(filepath.Join(s.saves, "new.es3")); !os.IsNotExist(e) {
 		t.Fatal("extra file retained")
 	}
-	r, e := os.ReadDir(s.recovery)
-	if e != nil || len(r) != 1 {
-		t.Fatal(r, e)
+	if get(t, filepath.Join(snap, "slot", "save.es3")) != "first" {
+		t.Fatal("backup changed")
 	}
-	if get(t, filepath.Join(s.recovery, r[0].Name(), "slot", "save.es3")) != "second" {
-		t.Fatal("missing recovery")
+	for _, root := range []string{s.recovery, s.staging} {
+		entries, e := os.ReadDir(root)
+		if e != nil || len(entries) != 0 {
+			t.Fatal("unexpected recovery or staging data", root, entries, e)
+		}
 	}
+
 }
 func TestGuardAndRollback(t *testing.T) {
 	s := newStore(t.TempDir())
@@ -84,6 +87,12 @@ func TestGuardAndRollback(t *testing.T) {
 	}
 	if get(t, p) != "second" {
 		t.Fatal("rollback failed")
+	}
+	for _, root := range []string{s.recovery, s.staging} {
+		entries, e := os.ReadDir(root)
+		if e != nil || len(entries) != 0 {
+			t.Fatal(root, entries, e)
+		}
 	}
 }
 func TestEmptyAndLinks(t *testing.T) {

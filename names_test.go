@@ -36,6 +36,9 @@ func TestRenamePreservesBackup(t *testing.T) {
 	if get(t, p) != "first" {
 		t.Fatal("restore after rename failed")
 	}
+	// Rename an existing recovery left by an older version.
+	legacyRecovery := filepath.Join(s.recovery, "20251128-235959000-abcdef12")
+	put(t, filepath.Join(legacyRecovery, "save.es3"), "older")
 	entries, err = s.snapshots()
 	if err != nil || len(entries) != 2 {
 		t.Fatal(entries, err)

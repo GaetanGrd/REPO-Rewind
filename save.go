@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -84,31 +85,96 @@ type backupEntry struct {
 	path     string
 	recovery bool
 	alias    string
+	manual   bool
+	date     time.Time
+	modified time.Time
 }
 
+// A manually imported folder must contain a recognizable REPO save layout.
+// Never follow a junction, and never list ordinary unrelated folders.
+func containsSave(root string) bool {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		p := filepath.Join(root, e.Name())
+		if strings.EqualFold(filepath.Ext(e.Name()), ".es3") {
+			if info, err := os.Lstat(p); err == nil && info.Mode().IsRegular() && !isLink(info) {
+				return true
+			}
+		}
+		if runFolder.MatchString(e.Name()) && plainDir(p) == nil {
+			if info, err := os.Lstat(filepath.Join(p, e.Name()+".es3")); err == nil && info.Mode().IsRegular() && !isLink(info) {
+				return true
+			}
+		}
+	}
+	return false
+}
+func readSnapshot(path string, recovery bool) (backupEntry, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return backupEntry{}, err
+	}
+	if !info.IsDir() || isLink(info) {
+		return backupEntry{}, errors.New("Dossier de backup non standard.")
+	}
+	name := filepath.Base(path)
+	manual := !snapshotPattern.MatchString(name)
+	if manual && (strings.HasPrefix(name, ".") || !containsSave(path)) {
+		return backupEntry{}, errors.New("Dossier sans sauvegarde REPO reconnue.")
+	}
+	date := info.ModTime()
+	if !manual {
+		if t, err := time.ParseInLocation("20060102-150405.000", name[:15]+"."+name[15:18], time.Local); err == nil {
+			date = t
+		}
+	}
+	return backupEntry{path: path, recovery: recovery, alias: readAlias(path), manual: manual, date: date, modified: info.ModTime()}, nil
+}
+func (s store) validateSnapshot(path string) error {
+	if filepath.Clean(path) != path || (filepath.Dir(path) != s.backups && filepath.Dir(path) != s.recovery) {
+		return errors.New("Backup invalide.")
+	}
+	if err := checkDirChain(path); err != nil {
+		return err
+	}
+	_, err := readSnapshot(path, filepath.Dir(path) == s.recovery)
+	return err
+}
 func listSnapshots(root string, recovery bool) ([]backupEntry, error) {
-	if err := checkDirChain(root); err != nil {
+	if err := checkDirChain(root); os.IsNotExist(err) {
+		return []backupEntry{}, nil
+	} else if err != nil {
 		return nil, err
 	}
 	entries, err := os.ReadDir(root)
-	if err != nil {
+	if os.IsNotExist(err) {
+		return []backupEntry{}, nil
+	} else if err != nil {
 		return nil, err
 	}
 	result := []backupEntry{}
 	for _, e := range entries {
-		if !snapshotPattern.MatchString(e.Name()) {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		info, err := os.Lstat(filepath.Join(root, e.Name()))
-		if err != nil {
-			return nil, err
-		}
-		if info.IsDir() && !isLink(info) {
-			path := filepath.Join(root, e.Name())
-			result = append(result, backupEntry{path: path, recovery: recovery, alias: readAlias(path)})
+		entry, err := readSnapshot(filepath.Join(root, e.Name()), recovery)
+		// A manually removed or unrecognized directory is not a snapshot.
+		if err == nil {
+			result = append(result, entry)
 		}
 	}
 	return result, nil
+}
+func sortSnapshots(a []backupEntry) {
+	sort.Slice(a, func(i, j int) bool {
+		if a[i].date.Equal(a[j].date) {
+			return a[i].path > a[j].path
+		}
+		return a[i].date.After(a[j].date)
+	})
 }
 func (s store) snapshots() ([]backupEntry, error) {
 	a, err := listSnapshots(s.backups, false)
@@ -120,18 +186,15 @@ func (s store) snapshots() ([]backupEntry, error) {
 		return nil, err
 	}
 	a = append(a, b...)
-	sort.Slice(a, func(i, j int) bool { return filepath.Base(a[i].path) > filepath.Base(a[j].path) })
+	sortSnapshots(a)
 	return a, nil
 }
 func (s store) latest() (string, error) {
 	a, err := listSnapshots(s.backups, false)
-	if err != nil {
+	if err != nil || len(a) == 0 {
 		return "", err
 	}
-	if len(a) == 0 {
-		return "", nil
-	}
-	sort.Slice(a, func(i, j int) bool { return filepath.Base(a[i].path) > filepath.Base(a[j].path) })
+	sortSnapshots(a)
 	return a[0].path, nil
 }
 func copyTree(src, dst string) (int, error) {
@@ -257,23 +320,23 @@ func (s store) restore(snapshot string, guard func() error) (int, error) {
 	if err := s.init(); err != nil {
 		return 0, err
 	}
-	if (filepath.Dir(snapshot) != s.backups && filepath.Dir(snapshot) != s.recovery) || !snapshotPattern.MatchString(filepath.Base(snapshot)) {
-		return 0, errors.New("backup invalide")
-	}
-	if err := checkDirChain(snapshot); err != nil {
-		return 0, err
-	}
-	name, err := snapName()
-	if err != nil {
+	if err := s.validateSnapshot(snapshot); err != nil {
 		return 0, err
 	}
 	temp, err := os.MkdirTemp(s.staging, "restore-")
 	if err != nil {
 		return 0, err
 	}
-	defer os.RemoveAll(temp)
+	// No persistent recovery snapshot. The old directory is only moved aside
+	// during the verified swap, so a failed rename can be rolled back.
+	keepTemp := false
+	defer func() {
+		if !keepTemp {
+			_ = os.RemoveAll(temp)
+		}
+	}()
 	stage := filepath.Join(temp, "saves")
-	old := filepath.Join(s.recovery, name)
+	old := filepath.Join(temp, "previous-saves")
 	n, err := copyTree(snapshot, stage)
 	if err != nil {
 		return 0, err
@@ -291,7 +354,9 @@ func (s store) restore(snapshot string, guard func() error) (int, error) {
 		return 0, err
 	}
 	if hasOld {
-		old = filepath.Join(s.recovery, name+levelSuffix(s.saves))
+		if err := checkRegularTree(s.saves); err != nil {
+			return 0, err
+		}
 	}
 	if err = guard(); err != nil {
 		return 0, err
@@ -300,21 +365,29 @@ func (s store) restore(snapshot string, guard func() error) (int, error) {
 		if err = os.Rename(s.saves, old); err != nil {
 			return 0, err
 		}
+		keepTemp = true // never erase the old saves before the swap succeeds
 	}
 	err = guard()
 	if err == nil {
 		err = os.Rename(stage, s.saves)
 	}
-	if err != nil && hasOld {
-		if _, e := os.Lstat(s.saves); !os.IsNotExist(e) {
-			return 0, fmt.Errorf("restauration interrompue : %v ; ancienne sauvegarde conservée ici : %s", err, old)
-		}
-		if e := os.Rename(old, s.saves); e != nil {
-			return 0, fmt.Errorf("restauration interrompue : %v ; retour impossible : %v ; secours : %s", err, e, old)
-		}
-	}
 	if err != nil {
+		if hasOld {
+			if _, e := os.Lstat(s.saves); !os.IsNotExist(e) {
+				return 0, fmt.Errorf("Restauration interrompue : %v ; ancienne sauvegarde conservée temporairement ici : %s", err, old)
+			}
+			if e := os.Rename(old, s.saves); e != nil {
+				return 0, fmt.Errorf("Restauration interrompue : %v ; retour impossible : %v ; ancienne sauvegarde : %s", err, e, old)
+			}
+			keepTemp = false
+		}
 		return 0, err
 	}
+	// The verified snapshot has replaced saves; discard the old directory.
+	if err := os.RemoveAll(temp); err != nil {
+		keepTemp = true
+		return n, fmt.Errorf("Backup restaurée, mais le nettoyage des anciennes sauvegardes a échoué dans %s : %w", temp, err)
+	}
+	keepTemp = false
 	return n, nil
 }

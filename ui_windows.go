@@ -21,6 +21,11 @@ type drawItem struct {
 	data                                  uintptr
 }
 
+type measureItem struct {
+	ctlType, ctlID, itemID, width, height uint32
+	data                                  uintptr
+}
+
 var (
 	dpi                                                     = 96
 	fontTitle, fontBody, fontSmall, fontButton, fontSection uintptr
@@ -128,7 +133,7 @@ func setNotice(s string) {
 	}
 }
 func makeButton(label string, id uintptr, x, y, w, h int) uintptr {
-	r, _, _ := createWindow.Call(0, uintptr(unsafe.Pointer(utf16("BUTTON"))), uintptr(unsafe.Pointer(utf16(label))), 0x5001000B, uintptr(px(x)), uintptr(px(y)), uintptr(px(w)), uintptr(px(h)), hwnd, id, 0, 0)
+	r, _, _ := createWindow.Call(0, uintptr(unsafe.Pointer(utf16("BUTTON"))), uintptr(unsafe.Pointer(utf16(label))), 0x5401000B, uintptr(px(x)), uintptr(px(y)), uintptr(px(w)), uintptr(px(h)), hwnd, id, 0, 0)
 	send.Call(r, 0x30, fontButton, 1)
 	return r
 }
@@ -136,7 +141,7 @@ func moveFocus(h uintptr) {
 	f, _, _ := u.NewProc("GetFocus").Call()
 	v, _, _ := u.NewProc("GetKeyState").Call(0x10)
 	reverse := v&0x8000 != 0
-	list := []uintptr{backupBtn, renameBtn, selectBackup, restoreBtn, launchBtn}
+	list := []uintptr{backupBtn, selectBackup, renameBtn, deleteBtn, folderBtn, restoreBtn, launchBtn}
 	idx := -1
 	for i, b := range list {
 		if b == f {
@@ -225,8 +230,8 @@ func paintWindow(h uintptr) {
 	label(dc, area(167, 122, 233, 19), fontSmall, foreground, backupText, single)
 	label(dc, area(24, 237, 272, 20), fontSection, muted, "Backup à restaurer", single)
 	// The footer is a lightweight operation log, not another control.
-	fill(dc, area(24, 454, 392, 1), border)
-	label(dc, area(24, 462, 392, 26), fontSmall, muted, noticeText, single)
+	fill(dc, area(24, 524, 392, 1), border)
+	label(dc, area(24, 532, 392, 26), fontSmall, muted, noticeText, single)
 }
 func iconLines(dc uintptr, x, y int, c uint32, kind uint32) {
 	p, _, _ := penProc.Call(0, uintptr(px(2)), rgb(c))
@@ -250,6 +255,23 @@ func iconLines(dc uintptr, x, y int, c uint32, kind uint32) {
 		path(10, 14, 10, 1)
 		path(5, 6, 10, 1, 15, 6)
 		path(2, 14, 2, 20, 18, 20, 18, 14)
+	case 104: // chevron
+		if dropOpen {
+			path(4, 13, 10, 7, 16, 13)
+		} else {
+			path(4, 7, 10, 13, 16, 7)
+		}
+	case 105: // pencil
+		path(4, 16, 5, 12, 14, 3, 18, 7, 9, 16, 4, 16)
+		path(12, 5, 16, 9)
+	case 106: // trash
+		path(3, 5, 17, 5)
+		path(7, 3, 13, 3)
+		path(5, 5, 6, 18, 14, 18, 15, 5)
+		path(9, 8, 9, 15)
+		path(11, 8, 11, 15)
+	case 107: // folder
+		path(2, 6, 8, 6, 10, 9, 18, 9, 18, 17, 2, 17, 2, 6)
 	case 103: // play
 		path(5, 1, 18, 11, 5, 21, 5, 1)
 	}
@@ -284,9 +306,37 @@ func drawButton(d *drawItem) {
 		edge = accent
 	}
 	fill(dc, r, background)
-	if d.ctlID == 105 {
-		rounded(dc, r, 7, bg, edge)
-		label(dc, r, fontSection, fg, "Renommer", single|1)
+	if d.ctlID == 104 {
+		if dropOpen && !disabled {
+			edge = accent
+		}
+		rounded(dc, r, 10, bg, edge)
+		title, details := "Aucune backup disponible", "Crée une backup pour commencer"
+		if len(choices) > 0 {
+			title, details = "Sélectionner une backup", "Choisis une sauvegarde dans la liste"
+		}
+		if e, ok := selectedEntry(); ok {
+			title, details = choiceParts(e)
+		}
+		label(dc, area(13, 5, 337, 24), fontButton, fg, title, single)
+		label(dc, area(13, 29, 337, 22), fontSmall, sub, details, single)
+		iconLines(dc, 359, 19, ico, 104)
+		return
+	}
+	if d.ctlID >= 105 && d.ctlID <= 107 {
+		names := map[uint32]string{105: "Renommer", 106: "Supprimer", 107: "Ouvrir dossier"}
+		if d.ctlID == 106 && !disabled {
+			ico = 0xF2A5A5
+			fg = 0xF2A5A5
+			edge = 0x694348
+			if pressed {
+				bg = 0x492E32
+			}
+		}
+		rounded(dc, r, 8, bg, edge)
+		iconLines(dc, 9, 7, ico, d.ctlID)
+		a := rect{r.left + int32(px(33)), r.top, r.right - int32(px(5)), r.bottom}
+		label(dc, a, fontSection, fg, names[d.ctlID], single)
 		return
 	}
 	rounded(dc, r, 12, bg, edge)
@@ -302,4 +352,26 @@ func drawButton(d *drawItem) {
 	b := rect{a.left, r.top + int32(cy+px(3)), a.right, r.top + int32(cy+px(21))}
 	label(dc, a, fontButton, fg, title, single)
 	label(dc, b, fontSmall, sub, description, single)
+}
+
+// Owner-drawn listbox rows use the same palette as the closed selector.
+func drawChoice(d *drawItem) {
+	dc, r := d.dc, d.area
+	fill(dc, r, panel)
+	if d.itemID >= uint32(len(choices)) {
+		return
+	}
+	e := choices[d.itemID]
+	title, details := choiceParts(e)
+	fg, sub := foreground, muted
+	if d.state&1 != 0 {
+		item := rect{r.left + int32(px(3)), r.top + int32(px(2)), r.right - int32(px(3)), r.bottom - int32(px(2))}
+		rounded(dc, item, 8, 0x293F40, 0x3D6561)
+		fg, sub = 0xE2FFF2, accent
+	}
+	label(dc, rect{r.left + int32(px(13)), r.top + int32(px(2)), r.right - int32(px(12)), r.top + int32(px(25))}, fontBody, fg, title, single)
+	label(dc, rect{r.left + int32(px(13)), r.top + int32(px(25)), r.right - int32(px(12)), r.bottom - int32(px(3))}, fontSmall, sub, details, single)
+	if d.state&1 == 0 {
+		fill(dc, rect{r.left + int32(px(13)), r.bottom - 1, r.right - int32(px(12)), r.bottom}, border)
+	}
 }
