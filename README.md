@@ -2,6 +2,8 @@
 
 Mini-utilitaire Windows pour R.E.P.O. : sauvegarder, restaurer, lancer.
 
+Version 1.2 : icône REPO Rewind intégrée à l’exécutable et à la fenêtre.
+
 Version 1.1 : interface native modernisée, thème sombre, icônes, état du jeu et dernière sauvegarde. La logique de stockage reste inchangée. Les trois boutons sont accessibles au clavier (Tab, Entrée ou Espace).
 
 ## Utilisation
@@ -24,5 +26,7 @@ $env:GOARCH = 'amd64'
 $env:CGO_ENABLED = '0'
 go build -trimpath -ldflags '-s -w -H=windowsgui' -o REPO-Rewind.exe .
 ```
+
+L’icône multirésolution `assets/rewind.ico` et sa ressource `icon_windows_amd64.syso` sont incluses. Si l’icône est modifiée, régénérez la ressource avec `python tools/build_icon.py` avant de compiler.
 
 Tests du stockage : `go test ./...` (sur Linux, ou Windows avec Go installé). L'interface Windows et le lancement Steam nécessitent une validation sur un PC Windows. L'exécutable n'est pas signé.

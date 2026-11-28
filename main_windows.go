@@ -281,7 +281,11 @@ func main() {
 	instance, _, _ := k.NewProc("GetModuleHandleW").Call(0)
 	cursor, _, _ := u.NewProc("LoadCursorW").Call(0, 32512)
 	name, _ := syscall.UTF16PtrFromString("RepoRewindWindow")
-	wc := wndClass{size: uint32(unsafe.Sizeof(wndClass{})), proc: syscall.NewCallback(windowProc), instance: instance, cursor: cursor, background: 0, name: uintptr(unsafe.Pointer(name))}
+	// Resource group 1 is embedded in the executable by icon_windows_amd64.syso.
+	loadImage := u.NewProc("LoadImageW")
+	large, _, _ := loadImage.Call(instance, 1, 1, 0, 0, 0x8040) // LR_DEFAULTSIZE | LR_SHARED
+	small, _, _ := loadImage.Call(instance, 1, 1, uintptr(px(16)), uintptr(px(16)), 0x8000)
+	wc := wndClass{size: uint32(unsafe.Sizeof(wndClass{})), proc: syscall.NewCallback(windowProc), instance: instance, cursor: cursor, icon: large, smallIcon: small, background: 0, name: uintptr(unsafe.Pointer(name))}
 	r, _, e := register.Call(uintptr(unsafe.Pointer(&wc)))
 	runtime.KeepAlive(name)
 	if r == 0 {
