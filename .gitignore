@@ -4,3 +4,5 @@
 /staging/
 /saves/
 *.es3
+*.exe
+/dist/
